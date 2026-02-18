@@ -1,0 +1,17 @@
+# Gitignore para microservicio de rutas
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+ENV/
+.env
+*.log
+.DS_Store
+config/firebase-credentials.json
+.idea/
+.vscode/
+*.egg-info/
+dist/
+build/

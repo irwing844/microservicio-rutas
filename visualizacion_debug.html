@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Visualizador de Rutas - TrayectoTec</title>
+    <style>
+        body,
+        html {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+
+        #legend {
+            font-family: Arial, sans-serif;
+            background: #fff;
+            padding: 10px;
+            margin: 10px;
+            border: 1px solid #ccc;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+            max-height: 90vh;
+            overflow-y: auto;
+            width: 250px;
+        }
+
+        .route-item {
+            margin-bottom: 5px;
+            cursor: pointer;
+            padding: 5px;
+            border-radius: 4px;
+        }
+
+        .route-item:hover {
+            background-color: #f0f0f0;
+        }
+
+        .color-box {
+            display: inline-block;
+            width: 15px;
+            height: 15px;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+    <div id="legend">
+        <h3>Rutas Generadas</h3>
+    </div>
+
+    <div id="debug-error"
+        style="display:none; color: red; padding: 20px; background: white; border: 2px solid red; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10000;">
+    </div>
+
+    <script>
+        // Manejador global de errores para mostrar al usuario
+        window.onerror = function (msg, url, line, col, error) {
+            const div = document.getElementById("debug-error");
+            div.style.display = "block";
+            div.innerHTML += `<p>Error JS: ${msg}<br><small>${url}:${line}</small></p>`;
+            console.error("Error detectado:", msg, error);
+            return false;
+        };
+
+        // Callback de error de autenticación de Maps
+        window.gm_authFailure = function () {
+            const div = document.getElementById("debug-error");
+            div.style.display = "block";
+            div.innerHTML += "<h3>Error de Google Maps</h3><p>La API Key proporcionada no es válida o no tiene permisos para 'Maps JavaScript API'.<br>Verifica la consola para más detalles.</p>";
+        };
+
+        let map;
+        const data = { "colegio": { "lat": null, "lng": null, "nombre": null }, "rutas": [] };
+        const activePolylines = [];
+        const activeMarkers = [];
+
+        function initMap() {
+            console.log("Iniciando mapa con datos:", data);
+
+            if (!data.colegio || !data.colegio.lat || !data.colegio.lng) {
+                throw new Error("Datos del colegio incompletos (Faltan coordenadas). Lat: " + (data.colegio ? data.colegio.lat : 'N/A'));
+            }
+
+            const colegioCoords = { lat: parseFloat(data.colegio.lat), lng: parseFloat(data.colegio.lng) };
+
+            // Validar coordenadas numéricas
+            if (isNaN(colegioCoords.lat) || isNaN(colegioCoords.lng)) {
+                throw new Error(`Coordenadas de colegio inválidas: ${JSON.stringify(colegioCoords)}`);
+            }
+
+            try {
+                map = new google.maps.Map(document.getElementById("map"), {
+                    zoom: 13,
+                    center: colegioCoords,
+                    mapTypeId: google.maps.MapTypeId.ROADMAP
+                });
+
+                // Marcador del Colegio
+                new google.maps.Marker({
+                    position: colegioCoords,
+                    map: map,
+                    title: "Colegio: " + (data.colegio.nombre || "Sin nombre"),
+                    label: "C",
+                    zIndex: 999
+                });
+
+                const legend = document.getElementById("legend");
+                map.controls[google.maps.ControlPosition.RIGHT_TOP].push(legend);
+
+                // Dibujar Rutas
+                console.log(`Dibujando ${data.rutas.length} rutas...`);
+                data.rutas.forEach((ruta, index) => {
+                    const color = getRandomColor(index);
+                    const path = [colegioCoords]; // Empieza en colegio
+
+                    // Ordenar alumnos por ordenEnRuta
+                    if (ruta.alumnos && Array.isArray(ruta.alumnos)) {
+                        ruta.alumnos.sort((a, b) => a.ordenEnRuta - b.ordenEnRuta);
+
+                        ruta.alumnos.forEach(alumno => {
+                            if (alumno.lat && alumno.lng) {
+                                const coords = { lat: parseFloat(alumno.lat), lng: parseFloat(alumno.lng) };
+                                path.push(coords);
+
+                                // Marcador Alumno
+                                const marker = new google.maps.Marker({
+                                    position: coords,
+                                    map: map,
+                                    title: `${alumno.nombre} (Ruta ${ruta.id})`,
+                                    icon: pinSymbol(color),
+                                    opacity: 0.8
+                                });
+
+                                // InfoWindow
+                                const infoWindow = new google.maps.InfoWindow({
+                                    content: `<b>${alumno.nombre}</b><br>Ruta: ${ruta.id}<br>Orden: ${alumno.ordenEnRuta}`
+                                });
+
+                                marker.addListener("click", () => infoWindow.open(map, marker));
+                                activeMarkers.push(marker);
+                            }
+                        });
+                    }
+
+                    path.push(colegioCoords); // Termina en colegio
+
+                    // Polyline
+                    const polyline = new google.maps.Polyline({
+                        path: path,
+                        geodesic: true,
+                        strokeColor: color,
+                        strokeOpacity: 0.8,
+                        strokeWeight: 4,
+                        map: map
+                    });
+                    activePolylines.push(polyline);
+
+                    // Agregar a leyenda
+                    const div = document.createElement("div");
+                    div.className = "route-item";
+                    div.innerHTML = `<span class="color-box" style="background-color:${color}"></span>Ruta ${ruta.id} (${ruta.alumnos.length})`;
+
+                    div.addEventListener("click", () => {
+                        // Zoom a la ruta
+                        const bounds = new google.maps.LatLngBounds();
+                        if (path.length > 0) {
+                            path.forEach(p => bounds.extend(p));
+                            map.fitBounds(bounds);
+                        }
+                    });
+
+                    legend.appendChild(div);
+                });
+            } catch (e) {
+                console.error("Error al inicializar mapa:", e);
+                const div = document.getElementById("debug-error");
+                div.style.display = "block";
+                div.innerHTML += `<p>Excepción en initMap: ${e.message}</p>`;
+            }
+        }
+
+        function getRandomColor(index) {
+            const hue = (index * 137.508) % 360; // Golden angle approximation
+            return `hsl(${hue}, 70%, 50%)`;
+        }
+
+        function pinSymbol(color) {
+            return {
+                path: google.maps.SymbolPath.CIRCLE,
+                fillColor: color,
+                fillOpacity: 1,
+                strokeColor: '#fff',
+                strokeWeight: 1,
+                scale: 6
+            };
+        }
+    </script>
+    <!-- REEMPLAZAR 'YOUR_API_KEY_HERE' CON TU CLAVE DE API REAL PARA DEBUGGING LOCAL -->
+    <script async defer src="https://maps.googleapis.com/maps/api/js?key=YOUR_API_KEY_HERE&callback=initMap">
+    </script>
+</body>
+
+</html>

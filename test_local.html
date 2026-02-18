@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Visualizador de Rutas - DEBUG LOCAL</title>
+    <style>
+        body,
+        html {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+
+        #legend {
+            font-family: Arial, sans-serif;
+            background: #fff;
+            padding: 10px;
+            margin: 10px;
+            border: 1px solid #ccc;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+            max-height: 90vh;
+            overflow-y: auto;
+            width: 250px;
+        }
+
+        .route-item {
+            margin-bottom: 5px;
+            cursor: pointer;
+            padding: 5px;
+            border-radius: 4px;
+        }
+
+        .route-item:hover {
+            background-color: #f0f0f0;
+        }
+
+        .color-box {
+            display: inline-block;
+            width: 15px;
+            height: 15px;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+    <div id="legend">
+        <h3>Rutas Generadas (DUMMY LOCAL)</h3>
+    </div>
+    <div id="debug-error"
+        style="display:none; color: red; padding: 20px; background: white; border: 2px solid red; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10000;">
+    </div>
+
+    <script>
+        // Manejo de errores
+        window.onerror = function (msg, url, line, col, error) {
+            const div = document.getElementById("debug-error");
+            div.style.display = "block";
+            div.innerHTML += `<p>Error JS: ${msg}<br><small>${url}:${line}</small></p>`;
+            return false;
+        };
+        window.gm_authFailure = function () {
+            const div = document.getElementById("debug-error");
+            div.style.display = "block";
+            div.innerHTML += "<h3>Error de Google Maps</h3><p>La API Key proporcionada no es válida o no tiene permisos para 'Maps JavaScript API'.<br>Verifica la consola para más detalles.</p>";
+        };
+
+        let map;
+        const data = {
+            "colegio": { "lat": -0.1807, "lng": -78.4678, "nombre": "Colegio Test" },
+            "rutas": [
+                {
+                    "id": "R1",
+                    "alumnos": [
+                        { "nombre": "A1", "lat": -0.1707, "lng": -78.4778, "ordenEnRuta": 1 },
+                        { "nombre": "A2", "lat": -0.1607, "lng": -78.4878, "ordenEnRuta": 2 }
+                    ]
+                }
+            ]
+        };
+
+        function initMap() {
+            console.log("Iniciando mapa dummy:", data);
+
+            const colegioCoords = { lat: data.colegio.lat, lng: data.colegio.lng };
+            map = new google.maps.Map(document.getElementById("map"), {
+                zoom: 13,
+                center: colegioCoords,
+                mapTypeId: google.maps.MapTypeId.ROADMAP
+            });
+
+            new google.maps.Marker({
+                position: colegioCoords,
+                map: map,
+                title: "Colegio",
+                label: "C"
+            });
+
+            const legend = document.getElementById("legend");
+            map.controls[google.maps.ControlPosition.RIGHT_TOP].push(legend);
+
+            data.rutas.forEach((ruta, index) => {
+                const color = getRandomColor(index);
+                const path = [colegioCoords];
+                ruta.alumnos.forEach(alumno => {
+                    path.push({ lat: alumno.lat, lng: alumno.lng });
+                    new google.maps.Marker({
+                        position: { lat: alumno.lat, lng: alumno.lng },
+                        map: map,
+                        title: alumno.nombre,
+                        icon: pinSymbol(color)
+                    });
+                });
+                path.push(colegioCoords);
+
+                new google.maps.Polyline({
+                    path: path,
+                    geodesic: true,
+                    strokeColor: color,
+                    strokeOpacity: 0.8,
+                    strokeWeight: 4,
+                    map: map
+                });
+
+                const div = document.createElement("div");
+                div.className = "route-item";
+                div.innerHTML = `<span class="color-box" style="background-color:${color}"></span>Ruta ${ruta.id}`;
+                div.addEventListener("click", () => {
+                    const bounds = new google.maps.LatLngBounds();
+                    path.forEach(p => bounds.extend(p));
+                    map.fitBounds(bounds);
+                });
+                legend.appendChild(div);
+            });
+        }
+
+        function getRandomColor(index) {
+            const hue = (index * 137.508) % 360;
+            return `hsl(${hue}, 70%, 50%)`;
+        }
+
+        function pinSymbol(color) {
+            return {
+                path: google.maps.SymbolPath.CIRCLE,
+                fillColor: color,
+                fillOpacity: 1,
+                strokeColor: '#fff',
+                strokeWeight: 1,
+                scale: 6
+            };
+        }
+    </script>
+    <!-- API KEY INSERTADA AQUÍ -->
+    <!-- REEMPLAZAR 'YOUR_API_KEY_HERE' CON TU CLAVE DE API REAL PARA TESTING LOCAL -->
+    <script async defer src="https://maps.googleapis.com/maps/api/js?key=YOUR_API_KEY_HERE&callback=initMap">
+    </script>
+</body>
+
+</html>
